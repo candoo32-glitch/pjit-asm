@@ -55,13 +55,14 @@ void GPReloadImage(void)       { (void)GPWriteImage(gp_i2c, gp_image, 1); GPEnab
 void GPSetPhase(uint8_t table) { gpak_write_reg(gp_i2c, ASN_REG_PHASE, table); }
 
 /* The design for a board with (0) or without (1) the byte swapper; ASn's output goes back on only if it was on (before InitGPMC the GPMC still drives the pad). */
-void GPUseImage(int noswap) {
+int GPUseImage(int noswap) {
     const uint8_t* img = noswap ? asn_image_noswap : asn_image;
 
-    if (img == gp_image) return;                                    /* already in the registers (DetectGP, GPPowerTest and GPReloadImage write gp_image) */
+    if (img == gp_image) return 1;                                   /* already in the registers (DetectGP, GPPowerTest and GPReloadImage write gp_image) */
+    if (GPWriteImage(gp_i2c, img, 1)) return 0;
     gp_image = img;
-    (void)GPWriteImage(gp_i2c, gp_image, 1);
     if (gp_asn_on) GPEnableASn();
+    return 1;
 }
 
 static int GPReadBlock(uint8_t slave, uint8_t* b) {
@@ -97,7 +98,7 @@ int GPPowerTest(void) {
         if (after[a] == nvm[a]) back++;
         else if (after[a] == before[a]) kept++;
     }
-    (void)GPWriteImage(gp_i2c, gp_image, 1);
+    if (GPWriteImage(gp_i2c, gp_image, 1)) return -2;
     if (gp_asn_on) GPEnableASn();
     info("GreenPAK supply test: a 1 ms dip put %d of %d registers back to the NVM's values, %d kept\n", back, differ, kept);
     return !ok ? -1 : back == differ ? 1 : kept == differ ? 0 : -1;

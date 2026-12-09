@@ -42,8 +42,7 @@
 uint32_t buffee_pa(const volatile void *va);   // the physical address of one of the platform's own virtual addresses (the DDR mapping, the write-detection tables)
 extern volatile uint32_t buffee_reset_events, buffee_halt_events, buffee_ipl_events, buffee_reset_pending;
 unsigned buffee_ipl(void);                 // IPL2..0 as a level 0-7
-void buffee_pulse_reset(void);             // the 68000's RESET instruction: the Amiga's RESET line low for 124 of its clocks; the edge is not taken for the Amiga's own reset
-void buffee_fc_init(void);                 // FC1 / FC2 GPIOs (LCD_DATA3 / 4): FC = 101 (supervisor data); FC0 is tied high on the board (bbb_init calls this)
+void buffee_pulse_reset(void);             // guest RESET instruction: RESET low for 124 clocks at the bootloader-calibrated bus rate; separate from power-on RESET/HALT
 unsigned buffee_fc_get(void);              // the FC2 FC1 FC0 value being driven
 void buffee_fc_supervisor(int on);         // FC2 = the guest's S bit (the generated SR writes and the exception entry do this themselves under PJIT_FC)
 uint8_t buffee_iack(unsigned level, int supervisor);   // one interrupt-acknowledge cycle (FC = 111, A3-A1 = level); returns the byte on D7-D0; FC2 restored to `supervisor`

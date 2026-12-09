@@ -22,6 +22,10 @@ At power-on the bootloader runs its self-test and starts PJIT from the flash ([t
 runs the full test (all of the DDR) and prints a report; once one passes, later boots run the short test and print a single line. ESC pressed at any time before PJIT starts
 stops at the menu instead, and so does a failed self-test or a missing PJIT bundle. Three ESC in a row stop PJIT or a long operation and return to the menu.
 
+The bootloader detects the board's data-lane wiring while the host is held in RESET: it dips the GreenPAK supply and observes whether the GreenPAK reloads its NVM, using the EEPROM board record only if that test is inconclusive. It selects the matching GreenPAK image before starting the GPMC. The detected mode is placed in PJIT's boot information, so PJIT does not probe ROM contents to identify the board; it uses the supplied mode to choose the appropriate bus access path.
+
+The host stays in RESET while the PRU measures CLK7 and the GreenPAK, PRU E-clock, and GPMC bus path are initialized. The bootloader releases RESET only after those are ready, then waits for the host's RESET release and settling interval before checking the bus, calibrating AS/DTACK phase, and starting PJIT. A host that keeps RESET asserted past the configured timeout is not accessed as if it were ready.
+
 The menu is numbered, and 0 goes back:
 
 ```

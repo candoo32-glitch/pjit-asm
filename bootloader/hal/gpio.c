@@ -26,9 +26,17 @@
 #define G_CLEARDATAOUT      0x190
 #define G_SETDATAOUT        0x194
 #define GP_SUPPLY_BIT       (1u << 2)   /* GPIO2_2, ball M1 */
+#define FC1_BIT             (1u << 9)   /* GPIO2_9, Buffee FC1 */
+#define FC2_BIT             (1u << 10)  /* GPIO2_10, Buffee FC2 */
 
 static const pin_muxing_t gp_supply_pin[] = {
     { PINMUX_CONF_GPMC_ADVN_ALE, (PIN_CFG_INEN | PIN_CFG_PTUP | PIN_CFG_M7) },     /* the pad's reset default, now with the GPIO driving it */
+    { 0xFFFFFFFF, 0xFFFFFFFF },
+};
+
+static const pin_muxing_t function_code_pins[] = {
+    { PINMUX_CONF_LCD_DATA3, (PIN_CFG_INEN | PIN_CFG_PDIS | PIN_CFG_M7) }, /* GPIO2_9 / FC1 */
+    { PINMUX_CONF_LCD_DATA4, (PIN_CFG_INEN | PIN_CFG_PDIS | PIN_CFG_M7) }, /* GPIO2_10 / FC2 */
     { 0xFFFFFFFF, 0xFFFFFFFF },
 };
 
@@ -73,6 +81,16 @@ void GPSupplyDip(uint32_t ms) {
     GPIO2_REG(G_CLEARDATAOUT) = GP_SUPPLY_BIT;
     WaitMSDMTimer(ms);
     GPIO2_REG(G_SETDATAOUT) = GP_SUPPLY_BIT;
+}
+
+/* Hold the board-supported supervisor-data code, FC2:FC1:FC0 = 1:0:1 (FC0 is strapped high),
+   from bootloader entry until PJIT changes FC2 or issues an interrupt-acknowledge cycle. */
+void InitFunctionCodePins(void) {
+    config_mux(function_code_pins);                                  /* GPIO inputs first; do not expose stale latch values */
+    GPIO2_REG(G_CLEARDATAOUT) = FC1_BIT;
+    GPIO2_REG(G_SETDATAOUT) = FC2_BIT;
+    GPIO2_REG(G_OE) &= ~(FC1_BIT | FC2_BIT);                         /* output enable is active low */
+    __asm__ volatile ("dsb sy" : : : "memory");
 }
 
 void AssertReset(void) {

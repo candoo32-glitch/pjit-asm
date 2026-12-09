@@ -3,14 +3,13 @@
 #define AMIGA_H
 #include <stdint.h>
 
-enum { LANES_SWAPPER, LANES_STRAIGHT, LANES_UNKNOWN };     /* how the GPMC's data lines meet the Amiga's: through the swapper board (crossed) or straight */
+enum { LANES_SWAPPER, LANES_STRAIGHT };                   /* how the GPMC's data lines meet the Amiga: through the swapper board or straight */
 
-enum { LANES_FROM_NONE, LANES_FROM_RECORD, LANES_FROM_TEST, LANES_FROM_ROM };    /* where amiga_lanes came from */
+enum { LANES_FROM_NONE, LANES_FROM_RECORD, LANES_FROM_TEST, LANES_FROM_ASSUMED }; /* where amiga_lanes came from */
 
 extern int amiga_lanes;                                     /* LANES_SWAPPER or LANES_STRAIGHT (LANES_SWAPPER until something says otherwise) */
 extern int amiga_lanes_from;                                /* LANES_FROM_* */
-void     AmigaFindLanes(void);                              /* before the bus runs: the EEPROM's board kind, or the GreenPAK supply test (stored); picks the GreenPAK design */
-void     AmigaCheckLanes(void);                             /* once the host let RESET go: the Kickstart's JMP word (see amiga.c for when it counts) */
+int      AmigaFindLanes(void);                              /* while the host is held in RESET: GreenPAK supply test, then EEPROM fallback; picks the GreenPAK design */
 int      AmigaRetestLanes(void);                            /* the supply test again (menu), stored: LANES_*, or -1 when it cannot tell */
 const char* AmigaLanesName(void);
 const char* AmigaLanesFrom(void);

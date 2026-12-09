@@ -11,6 +11,7 @@
 #include "main.h"
 #include "lzt.h"
 #include "store.h"
+#include "init.h"
 #include "gpak.h"
 #include "busclock.h"
 #include "amiga.h"
@@ -92,10 +93,19 @@ int PreloadROM(void) {
     return settings.maprom_src == MAPROM_FLASH && !rom_preloaded ? -1 : 0;
 }
 
+int PJITPrepareBus(int test_bus) {
+    if (!boot.bus) { printf("PJIT: the Amiga bus is not ready\n"); return -1; }
+    ASNCalibrate();
+    if (test_bus && AmigaBusTest()) return -1;
+    return 0;
+}
+
+void PJITBusReset(void) { (void)PJITPrepareBus(0); }
+
 int StageROM(void) {
     config_t *c = &settings;
     bootinfo_t bi = { BOOTINFO_MAGIC, c->maprom_base_64k, c->maprom_src, c->maprom_size_log2, c->ram_mode,
-                      c->boot_flags | BOOT_24BIT | (amiga_lanes == LANES_STRAIGHT ? BOOT_NOSWAP : 0) | (console_verbose ? BOOT_VERBOSE : 0), 0, c->pace, 0 };
+                      (c->boot_flags & ~BOOT_LANES_STRAIGHT) | BOOT_24BIT | (amiga_lanes == LANES_STRAIGHT ? BOOT_LANES_STRAIGHT : 0) | (console_verbose ? BOOT_VERBOSE : 0), 0, c->pace, 0 };
     uint32_t base = (uint32_t)c->maprom_base_64k << 16, size = 1u << c->maprom_size_log2;
     uint32_t *sect = (uint32_t*)MAPROM_STAGE, i;
     double t0;
@@ -187,29 +197,34 @@ void PJITRun(int clean_reset) {
     int ret, k;
 
 again:
+    if (!boot.bus) { printf("PJIT not started: Amiga bus is not ready\n"); return; }
     if (!pjit_loaded) { printf("PJIT is not loaded\n"); return; }
     *PJIT_MAILBOX = 0;
     uart_break = 0;                                         /* (a break from before this run is not one for its restarts) */
     if (clean_reset) {                                      /* the machine starts clean: Agnus, Paula, the CIAs and the overlay (it is on after a reset) */
+        InitFunctionCodePins();                             /* supervisor-data FC before the reset is released */
         AssertReset(); WaitMSDMTimer(100); ReleaseReset();
         if (WaitResetReleased(100, NULL) < 0) return;
-        ASNCalibrate();
+        if (PJITPrepareBus(0)) return;
     }
     while ((ret = ((int(*)(void))PJIT_IMAGE)()) == RET_AMIGA_RESET || (ret & ~0xF) == RET_REROLL) {
         if (ret == RET_AMIGA_RESET) {                       /* wait for the host to let RESET go, then recalibrate: the colour clock may have re-phased */
+            InitFunctionCodePins();                         /* restore supervisor-data idle FC while the bootloader owns the bus */
             if (WaitResetReleased(RESET_SETTLE_MS, NULL) < 0) break;
             info("\nAmiga reset: recalibrating\n");
         } else {
             k = ret & 0xF;
+            InitFunctionCodePins();                         /* restore supervisor-data idle FC before device setup and calibration */
             if (k & 1) RestartPRU();
             if (k & 2) GPReloadImage();
             if (k & 4) InitGPMC((float)boot.bus_mhz);
             printf("\nre-roll %d\n", k);
         }
-        ASNCalibrate();
+        if (PJITPrepareBus(0)) break;
         if (uart_break) break;                              /* ESC x3 while the bus was being set up again: the menu, not another run */
         *PJIT_MAILBOX = 1;
     }
+    InitFunctionCodePins();                                 /* restore the 68000 supervisor-data idle state when PJIT returns */
     printf("PJIT returned %d\n", ret);
     if (ret != RET_REQUEST) return;
     ret = ServeRequest(r, REQ_FROM_PAYLOAD);                /* a request from the Amiga */

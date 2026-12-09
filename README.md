@@ -22,7 +22,7 @@ The board's schematics and Gerber files are in <https://github.com/nonarkitten/b
 ## What it does
 
 * Boots **Kickstart 3.1 to Workbench** on an Amiga 500+ (PAL) from the stock ROM and a floppy. Code that runs from the board's own DRAM (the ROM copy and, if you add it, fast RAM) runs at about 340 SysInfo Mips.
-* Every access to the Amiga's bus takes 6 CLK7 periods (a real 68000 needs 4), about 2.3 MB/s. Code that lives on the bus (chip RAM, a RAM board) is interpreted and paced to the speed of a 68000, never translated, so DMA masters cannot surprise it.
+* Guest instructions run without artificial cycle delays by default; translated Fast RAM runs at the host's speed. External Amiga bus accesses still use the GPMC's 16-bit transactions and GreenPAK WAIT0/DTACK handshake, including variable waits for the responding hardware and CIA E-clock cycles. The current interface has a measured six-CLK7 minimum per access (a no-wait 68000 cycle is four), about 2.3 MB/s; matching that minimum more closely needs a validated change to the GPMC/GreenPAK release timing. Interpreted instruction pacing remains an optional compatibility setting and does not control those hardware waits.
 * Is tested against Ted Fried's MC68000 test suite, against an independent 68000 oracle, and with a set of programs under QEMU and on a BeagleBone Black (see [Building and Testing](https://github.com/nonarkitten/pseudo-jit/wiki/Building-and-Testing)).
 * Emulates the 68000 only: no 68010 and later, no FPU, no MMU.
 

@@ -34,7 +34,7 @@ void SettingsShow(void) {
     printf(" 3. MapROM size         %lu KB\n", (unsigned long)(size >> 10));
     printf(" 4. Fast RAM            "); ShowRegions();
     printf("  BASE/MB,... e.g. 200000/8, or 0 for none; after MB: B on the Amiga bus, I interpret only, F unpaced\n");
-    printf(" 5. Pace                %u %%  of an MC68000 at the host's bus clock, for code in chip RAM; 0: off\n", (unsigned)settings.pace);
+    printf(" 5. Instruction pace    %u %%  for interpreted code; 0: run as fast as possible (hardware bus waits remain active)\n", (unsigned)settings.pace);
     if (settings.post_checkclk) printf(" 6. Bus clock           measured (%0.3f MHz)  0: measure at every boot, or the clock in MHz\n", settings.kHz * 0.001);
     else                        printf(" 6. Bus clock           %0.3f MHz  0: measure at every boot, or the clock in MHz\n", settings.kHz * 0.001);
     printf(" 7. ARM clock           %u MHz\n", (unsigned)settings.dpll_mul);

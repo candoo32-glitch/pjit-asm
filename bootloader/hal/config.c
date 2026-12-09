@@ -37,7 +37,7 @@ void config_set_defaults(config_t *c) {
     c->maprom_size_log2 = 19;               /* 512 KB */
     c->maprom_src = MAPROM_OFF;             /* the Amiga's own ROM, read on its bus: the board starts as a plain 68000 */
     c->ram_mode = RAM_128M;
-    c->pace = 100;                          /* interpreted code (chip RAM, the ROM on the bus) runs at an MC68000's pace; fast RAM and a MapROM image are translated at full speed */
+    c->pace = 0;                            /* do not add estimated instruction delays: physical bus cycles still wait on GPMC/GreenPAK DTACK */
     c->kHz = 8000;
     c->is_dirty = 1;
 }

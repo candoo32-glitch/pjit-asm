@@ -142,7 +142,7 @@ a8-test: toolchain-check $(patsubst %,$(A8DIR)/%.elf,$(A8_TESTS))
 # then bootloader/makefile.   docs/getting-started.md says where to get pru-gcc.
 BL ?= asn
 # the release, in the boot banner and the menu
-BL_VERSION ?= 1.0
+BL_VERSION ?= 1.2
 BL_DEFS_asn =
 BL_DEFS_asn_cal = -DASN_CAL_DIAG
 BL_DIR = build/bootloader/$(BL)
@@ -170,11 +170,11 @@ bootloader: $(BL_DIR)/bootloader.bin
 
 # ---- make firmware ----------------------------------------------------------------------------------------------------------------
 # What goes on a board: the bootloader (flash sector 0) and the standard Kickstart bundle (flash slot PJIT): the interpreter, slot cache and
-# blocks, the Amiga window, the pace governor at 100% of a 68000, RAM code translated where the platform's map says.   -> build/firmware/{bootloader.bin,buffee_boot.lzt}
+# blocks, the Amiga window, RAM code translated where the platform's map says, and no estimated instruction pacing (bus waits remain hardware-driven). -> build/firmware/{bootloader.bin,buffee_boot.lzt}
 # and the JTAG installer next to them. Install them over the UART with tools/buffee/restore_bootloader.py and restore_state.py (docs/getting-started.md),
 # or over JTAG with buffee_jtag.py (docs/getting-started-jtag.md). `make firmware-zip` packs the three and the `buffee` floppy (make adf) with the two bring-up
 # guides, the release notes and the licence notices.
-FIRMWARE_CEXTRA = -DCLEAN -DPACE=100
+FIRMWARE_CEXTRA = -DCLEAN -DPACE=0
 FIRMWARE_ASX    = -Wa,--defsym,PJIT_PACE=1
 firmware: bootloader
 	$(MAKE) VARIANT=fw BLK_CEXTRA='$(FIRMWARE_CEXTRA)' ASX='$(FIRMWARE_ASX)' bundle-boot

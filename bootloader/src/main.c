@@ -54,8 +54,9 @@ void _putchar(uint8_t ch) { console_log.buf[console_log.head++ % LOG_SIZE] = ch;
 
 static void InitResetHalt(void) {
     InitGPIO();
+    AssertReset();                                             /* stop the host before changing Buffee's function-code pads */
     GPSupplyOn();                                               /* the GreenPAK's supply on a v0.8 (ball M1): driven, not the pad's pull-up */
-    AssertReset();
+    InitFunctionCodePins();                                    /* supported idle code: supervisor data (FC2:FC1:FC0 = 101) */
     config_mux(reset_pins);
 }
 
@@ -101,7 +102,7 @@ int main(void) {
 
     boot.greenpak = DetectGP();
     if (!boot.greenpak) Fail("no GreenPAK");
-    else AmigaFindLanes();                                      /* the board kind: the EEPROM's record, or (first boot) the GreenPAK supply test; the right design before the bus runs */
+    else if (AmigaFindLanes()) { Fail("GreenPAK lane detection"); boot.greenpak = 0; } /* detect before GPMC starts and before RESET is released */
     boot.pmic = DetectPMIC();                                   /* the ARM's clock: settings.dpll_mul MHz with the PMIC and a good last boot, 300 MHz otherwise */
     info("ARM at %d MHz\n", boot.pmic ? settings.dpll_mul : 300);
 
@@ -149,16 +150,16 @@ int main(void) {
     /* PJIT and a ROM image from the flash are loaded while the host still holds RESET (an Amiga's own power-on reset lasts 200-300 ms) and its chipset then ignores
        writes for about 200 ms: neither uses the Amiga's bus. A ROM copied through the bus waits for the calibration; the boot information, which carries the result of
        the data lines' check, is written once the host lets go. */
-    ready = boot.post == POST_OK && !Interrupted() && !jtag && PJITLoad() == 0;
+    ready = boot.bus && boot.post == POST_OK && !Interrupted() && !jtag && PJITLoad() == 0;
     if (ready) ready = PreloadROM() == 0;
-    if (boot.bus && WaitResetReleased(RESET_SETTLE_MS, Interrupted) < 0) boot.bus = 0;    /* a host may hold RESET longer (a MiniMig loads its Kickstart first) */
-    if (boot.bus) AmigaCheckLanes();                            /* before the first write to the Amiga: the Kickstart's word decides when nothing else did */
-    if (ready && settings.maprom_src != MAPROM_RAM) ready = StageROM() == 0;
-    if (boot.bus) ASNCalibrate();
+    if (boot.bus && WaitResetReleased(RESET_SETTLE_MS, Interrupted) < 0) { boot.bus = 0; ready = 0; } /* a host may hold RESET longer (a MiniMig loads its Kickstart first) */
     InitIRQ();
-    if (boot.bus) irq_reset_cb = ASNCalibrate;
-    if (boot.bus && !settings.post_nobus && boot.post == POST_OK && !Interrupted() && AmigaBusTest()) Fail("the lines to the Amiga");
-    if (ready && settings.maprom_src == MAPROM_RAM) ready = boot.post == POST_OK && !Interrupted() && StageROM() == 0;
+    if (boot.bus) irq_reset_cb = PJITBusReset;
+    if (boot.bus) {
+        int test_bus = !settings.post_nobus && boot.post == POST_OK && !Interrupted();
+        if (PJITPrepareBus(test_bus)) { if (test_bus) Fail("the lines to the Amiga"); ready = 0; }
+    }
+    if (ready) ready = StageROM() == 0;
 
     /* A boot that passed ends a first boot; the result decides the ARM's clock next time. The EEPROM is written only when something changed. */
     stopped = Interrupted();

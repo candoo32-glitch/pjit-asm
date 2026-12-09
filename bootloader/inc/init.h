@@ -12,6 +12,7 @@ extern void InitMPUPLL(int clock);                  /* CPU clock */
 extern void InitPERPLL(void);                       /* peripheral clock */
 extern void InitL3L4Wakeup(void);                   /* the interconnect and wake-up domain clocks */
 extern void InitGPIO(void);
+extern void InitFunctionCodePins(void);                /* hold FC = supervisor data until PJIT takes over */
 extern void InitDDRPLL(void);
 extern void InitDDREMIF(void);
 extern void InitSPI(int bus_speed);

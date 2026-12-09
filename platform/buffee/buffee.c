@@ -93,7 +93,7 @@ static uint32_t pagetable[4096] __attribute__((aligned(16384)));
 #define SEC_GUEST    (SEC_DDR | SEC_XN) // DDR the guest sees: its code is 68K code, never run by the ARM
 #define PAGE_GUEST   0x7Fu              // the same as a small page: TEX 1, C, B, AP 3, XN
 #define BOOT_VERBOSE 1u                 // bootinfo boot_flags: the boot report is on
-#define BOOT_NOSWAP  8u                 // bootinfo boot_flags (bootloader/inc/config.h): the board has no byte swapper
+#define BOOT_LANES_STRAIGHT 8u          // bootinfo boot_flags: lane mode selected by the bootloader before PJIT starts
 #define BUS_DOMAIN   (1u << 5)          // section descriptor domain 1: the Amiga's address space on a board without the byte swapper
 #define DOMAIN_MASK  0x1E0u
 #define DACR_NOSWAP  0x00000001u        // domain 0 client, every other domain no access: an access in domain 1 is a domain fault
@@ -103,7 +103,7 @@ _Static_assert(BUFFEE_IO(0x481AC000u) == 0x1C6AC000u, "GPIO2's address is also w
 
 // A board without the byte-swapper board meets the Amiga's data lines straight (bootloader/hal/amiga.c). Its sections of the Amiga's address space are then in domain 1,
 // where every access faults and buffee_bus_emulate() performs it with the bytes in the Amiga's order.
-int buffee_noswap;
+int buffee_lanes_straight;
 int buffee_verbose = 1;
 uint32_t buffee_bus_traps, buffee_bus_traps_c;     // accesses emulated: all of them (the fast path in boot.S counts too), and those buffee_bus_emulate() did
 static struct { uint32_t ins, psr, n; } bus_c_forms[32];   // the instruction words that came to buffee_bus_emulate() (with SPSR's E and mode bits): when full, a new one replaces the rarest
@@ -138,11 +138,11 @@ static void mmu_init(void)
 {
     const volatile uint8_t *bi = BUFFEE_BOOTINFO;
 
-    buffee_noswap = *(const volatile uint32_t *)bi == 0x544F4F42u && (bi[9] & BOOT_NOSWAP);
+    buffee_lanes_straight = *(const volatile uint32_t *)bi == 0x544F4F42u && (bi[9] & BOOT_LANES_STRAIGHT);
 #ifdef CLEAN
     buffee_verbose = *(const volatile uint32_t *)bi != 0x544F4F42u || (bi[9] & BOOT_VERBOSE);   // a quiet boot reaches the guest sooner: the console runs at 115200 baud
 #endif
-    if (buffee_noswap) sec_bus = SEC_DEVICE | SEC_XN | BUS_DOMAIN;
+    if (buffee_lanes_straight) sec_bus = SEC_DEVICE | SEC_XN | BUS_DOMAIN;
     for (uint32_t i = 0; i < 4096; i++) pagetable[i] = 0;
     for (uint32_t i = 0x000; i < 0x020; i++) pagetable[i] = (((i & 0xF) | 0x020) << 20) | sec_bus;   // 0x01000000-0x01FFFFFF wraps onto the first 16 MB: a 68000 has 24 address lines
     for (uint32_t i = 0; i < 16; i++) pagetable[(BUS_ALIAS >> 20) + i] = ((0x020 + i) << 20) | SEC_DEVICE | SEC_XN;
@@ -159,7 +159,7 @@ static void mmu_init(void)
     CP15Ttb0Set(buffee_pa(pagetable));
     CP15TtbCtlTtb0Config();
     CP15DomainAccessClientSet();
-    if (buffee_noswap) __asm__ volatile ("mcr p15, 0, %0, c3, c0, 0\n isb" :: "r"(DACR_NOSWAP) : "memory");
+    if (buffee_lanes_straight) __asm__ volatile ("mcr p15, 0, %0, c3, c0, 0\n isb" :: "r"(DACR_NOSWAP) : "memory");
     CP15TlbInvalidate();
     CP15ICacheFlush();
     CP15BranchPredictorInvalidate();
@@ -300,7 +300,7 @@ uint32_t buffee_maprom(uint32_t size)
            code; $F00000-$F7FFFF stays in the DRAM for the RomTag. Small pages: the DRAM half normal cached, the bus half device memory, or on a board without the
            byte swapper no access at all, so that every access there traps into the bus emulation as the rest of the Amiga's space does. */
         for (uint32_t i = 0; i < 256; i++)
-            rom_l2[i] = i < 128 ? ((BUFFEE_MAPROM_PHYS + (i << 12)) | PAGE_GUEST) : ((0x02F00000u + (i << 12)) | (buffee_noswap ? 0x07u : 0x37u));
+            rom_l2[i] = i < 128 ? ((BUFFEE_MAPROM_PHYS + (i << 12)) | PAGE_GUEST) : ((0x02F00000u + (i << 12)) | (buffee_lanes_straight ? 0x07u : 0x37u));
         smc_xlat_rom(0);
     } else {
         /* The megabyte in the DRAM, read-only once a Kickstart is staged: 64 KB pages (as few TLB entries as the ROM's reads need), small ones for the 64 KB that
@@ -354,17 +354,25 @@ unsigned buffee_ipl(void)
     return ((b >> 6) & 1) << 2 | ((b >> 7) & 1) << 1 | ((b >> 8) & 1);
 }
 
-/// What a 68000's RESET instruction does to the bus: RESET (not HALT) low for 124 clocks, 17.5 us at a PAL Amiga's 7.09 MHz, then let go. Counted in cycles of a 1 GHz core, so a
-/// slower core clock only makes the pulse longer. The line is open drain and rises on the host's pull-up; the falling edge is the board's own, so the host IRQ stays
-/// masked through the pulse and the latched edge is cleared once the line is high again (or after 5 ms, when the host holds it: then it is the host's reset anyway).
+/// What a 68000's RESET instruction does to the bus: RESET (not HALT) low for 124 calibrated host clocks, then let go. The bootloader measured CLK7 into bootinfo;
+/// convert that interval to cycles of the ARM's current core clock because the PMU cycle counter is the timer available at this point. Round up so the pulse is not
+/// shorter than 124 clocks. The PAL rate is only a fallback for a standalone/debug payload with no valid bootinfo. The line is open drain and rises on the host's pull-up;
+/// the falling edge is the board's own, so the host IRQ stays masked through the pulse and the latched edge is cleared once the line is high again (or after 5 ms, when
+/// the host holds it: then it is the host's reset anyway).
 void buffee_pulse_reset(void)
 {
-    uint32_t cpsr, t;
+    const volatile uint32_t *bootinfo = (const volatile uint32_t *)BUFFEE_BOOTINFO;
+    uint32_t bus_hz, arm_hz, pulse_cycles, cpsr, t;
 
     __asm__ volatile("mrs %0, cpsr\n cpsid i" : "=r"(cpsr) :: "memory");
+    bus_hz = bootinfo[0] == 0x544F4F42u ? bootinfo[8] : 0; /* bus_hz is at byte 32 */
+    arm_hz = buffee_cpu_mhz() * 1000000u;
+    if (bus_hz < 5000000u || bus_hz > 16000000u) bus_hz = 7090000u;
+    pulse_cycles = (uint32_t)(((uint64_t)arm_hz * 124u + bus_hz - 1u) / bus_hz);
+
     REG32(GPIO3 + G_CLEARDATAOUT) = RESET_BIT;
     REG32(GPIO3 + G_OE) &= ~RESET_BIT;
-    for (t = bbb_pmu_cycles(); bbb_pmu_cycles() - t < 17500u; ) { }
+    for (t = bbb_pmu_cycles(); bbb_pmu_cycles() - t < pulse_cycles; ) { }
     REG32(GPIO3 + G_OE) |= RESET_BIT;
     for (t = bbb_pmu_cycles(); !(REG32(GPIO3 + G_DATAIN) & RESET_BIT) && bbb_pmu_cycles() - t < 5000000u; ) { }
     for (t = bbb_pmu_cycles(); bbb_pmu_cycles() - t < 2000u; ) { }                   // the edge detector's own delay
@@ -447,8 +455,8 @@ static void freeze_tick(uint32_t h)
         fw_frozen = 1;
         fw_log[k].c_begin = fw_last_c; fw_log[k].c_end = 0; fw_log[k].ticks = 0; fw_log[k].host = h; fw_log[k].guest = guest_pc_of(h); fw_log[k].sr = sr;
         fw_log[k].latched = latched; fw_log[k].pins = pins; fw_log[k].flag = cpu_state.irq_flag & 0xFF;
-        fw_log[k].intena = buffee_noswap ? 0 : __builtin_bswap16(*(volatile uint16_t *)0xDFF01C);       // (no swapper: the Amiga's space faults in the host's own modes)
-        fw_log[k].intreq = buffee_noswap ? 0 : __builtin_bswap16(*(volatile uint16_t *)0xDFF01E);
+        fw_log[k].intena = buffee_lanes_straight ? 0 : __builtin_bswap16(*(volatile uint16_t *)0xDFF01C);       // (no swapper: the Amiga's space faults in the host's own modes)
+        fw_log[k].intreq = buffee_lanes_straight ? 0 : __builtin_bswap16(*(volatile uint16_t *)0xDFF01E);
     }
     if (!fw_frozen) return;
     fw_log[(fw_n - 1) & 7].ticks++;
@@ -579,7 +587,7 @@ static void blt_imm(uint32_t a)
 static inline int wlog_keep(uint32_t a) { uint32_t r = a & 0x1FE; return buffee_wlog_all || (r >= 0x040 && r < 0x060) || r == 0x096; }
 void buffee_trace_custom(void)
 {
-    if (buffee_noswap) { printf("custom-chip write trace: not on a board without the byte swapper (its accesses are trapped already)\n"); return; }
+    if (buffee_lanes_straight) { printf("custom-chip write trace: not on a board without the byte swapper (its accesses are trapped already)\n"); return; }
     pagetable[BUFFEE_CHIP_ALIAS >> 20] = (0x02Du << 20) | SEC_DEVICE | SEC_XN;  // an alias of the custom-chip section that can be written
     pagetable[0x00D] = pagetable[0x01D] = (0x02Du << 20) | 0x8C16u;   // privileged read-only: every write is a permission fault that buffee_unaligned() performs through the alias and logs
     CP15DCacheCleanFlushBuff((uint32_t)&pagetable[0], 0x200 * 4);
@@ -679,7 +687,7 @@ static void smc_regions_init(void)
         if (bad || smc_nregion_mb + (bus ? 0 : mb) > POOL_MAX_MB || nmb * 10336u + 1088u > BUFFEE_TRK_MAX) break;
         for (uint32_t i = 0; i < mb; i++) {
             if (!bus) pagetable[base + i] = ((POOL_BASE >> 20) + smc_nregion_mb + i) << 20 | SEC_GUEST;
-            else if (buffee_noswap) pagetable[base + i] &= ~DOMAIN_MASK;    // without the byte swapper: RAM that only the CPU reaches keeps the CPU's own byte order consistently (a word
+            else if (buffee_lanes_straight) pagetable[base + i] &= ~DOMAIN_MASK;    // without the byte swapper: RAM that only the CPU reaches keeps the CPU's own byte order consistently (a word
                                                                             // stored reversed reads back reversed, a byte on the other lane reads back from it), so it needs no trap
             if (!(r[k].flags & 1)) smc_xlat[base + i] = ntrk + i + 1;          // flags bit 0 = interpret only: the memory is there, but its code is never translated (and so runs at the pace governor's speed)
             smc_inv[ntrk + i] = base + i;
@@ -1190,7 +1198,7 @@ static uint32_t dump_rd32(uint32_t a)
 {
     volatile uint16_t *q = (volatile uint16_t *)a;
 
-    if (buffee_noswap && bus_section(a)) return bus_load(a, 4, 1);
+    if (buffee_lanes_straight && bus_section(a)) return bus_load(a, 4, 1);
     return (uint32_t)__builtin_bswap16(q[0]) << 16 | __builtin_bswap16(q[1]);
 }
 
@@ -1200,16 +1208,16 @@ uint16_t buffee_peek16(uint32_t a)
 {
     uint32_t d = pagetable[(a & 0xFFFFFFu) >> 20];
     if ((a & 1) || !(d & 3)) return 0xEEEE;
-    if (buffee_noswap && bus_section(a)) return (uint16_t)bus_load(a, 2, 1);
-    if (buffee_noswap && buffee_rom_on_bus && ((a >> 19) & 0x1F) == 0x1F) return (uint16_t)bus_load(a, 2, 1);       // (MapROM off: the host's ROM)
+    if (buffee_lanes_straight && bus_section(a)) return (uint16_t)bus_load(a, 2, 1);
+    if (buffee_lanes_straight && buffee_rom_on_bus && ((a >> 19) & 0x1F) == 0x1F) return (uint16_t)bus_load(a, 2, 1);       // (MapROM off: the host's ROM)
     return read_BE_word(a);
 }
 
 static int buffee_unaligned_inner(uint32_t *f, uint32_t spsr, uint32_t dfsr, uint32_t dfar)
 {
     // a board without the byte swapper: a domain fault in the Amiga's address space, or an alignment fault there (it takes precedence over the domain)
-    if (buffee_noswap && bus_section(dfar) && ((dfsr & 0x40F) == 0x9 || (dfsr & 0x40F) == 0xB || (dfsr & 0x40F) == 1)) { buffee_bus_align += (dfsr & 0x40F) == 1; return buffee_bus_emulate(f, spsr, dfar); }
-    if (buffee_noswap && buffee_rom_on_bus && ((dfar >> 20) == 0x00F || (dfar >> 20) == 0x01F) && (dfar & 0x80000) && ((dfsr & 0x40F) == 0xF || (dfsr & 0x40F) == 1)) {
+    if (buffee_lanes_straight && bus_section(dfar) && ((dfsr & 0x40F) == 0x9 || (dfsr & 0x40F) == 0xB || (dfsr & 0x40F) == 1)) { buffee_bus_align += (dfsr & 0x40F) == 1; return buffee_bus_emulate(f, spsr, dfar); }
+    if (buffee_lanes_straight && buffee_rom_on_bus && ((dfar >> 20) == 0x00F || (dfar >> 20) == 0x01F) && (dfar & 0x80000) && ((dfsr & 0x40F) == 0xF || (dfsr & 0x40F) == 1)) {
         buffee_bus_align += (dfsr & 0x40F) == 1;                                 // (MapROM off: the host's ROM area, no-access pages)
         return buffee_bus_emulate(f, spsr, dfar);
     }
@@ -1301,7 +1309,7 @@ static int ctl_page_fault(uint32_t *f, uint32_t spsr, uint32_t dfsr, uint32_t df
 void ctl_guest_read(uint32_t a, void *dst, uint32_t n)
 {
     uint8_t *d = dst;
-    for (uint32_t i = 0; i < n; i++, a++) d[i] = (buffee_noswap && bus_section(a)) ? (uint8_t)bus_load(a, 1, 0) : *(volatile uint8_t *)a;
+    for (uint32_t i = 0; i < n; i++, a++) d[i] = (buffee_lanes_straight && bus_section(a)) ? (uint8_t)bus_load(a, 1, 0) : *(volatile uint8_t *)a;
 }
 
 void ctl_guest_write(uint32_t a, const void *src, uint32_t n)
@@ -1312,7 +1320,7 @@ void ctl_guest_write(uint32_t a, const void *src, uint32_t n)
         int ro = smc_protected(page), hit = ro && smc_line_hit(a, k);
         if (ro) smc_set(page, 0);
         for (uint32_t i = 0; i < k; i++) {
-            if (buffee_noswap && bus_section(a + i)) bus_store(a + i, s[i], 1, 0);
+            if (buffee_lanes_straight && bus_section(a + i)) bus_store(a + i, s[i], 1, 0);
             else *(volatile uint8_t *)(a + i) = s[i];
         }
         __asm__ volatile ("dsb sy" ::: "memory");
@@ -1332,7 +1340,7 @@ int ctl_amiga_rom(uint32_t base, uint32_t size, uint8_t *dst)
     for (int pass = 0; pass < 2; pass++)
         for (uint32_t i = 0; i < size; i += 2) {
             uint16_t v = bus_rd16(base + i);
-            uint8_t hi = buffee_noswap ? v >> 8 : (uint8_t)v, lo = buffee_noswap ? (uint8_t)v : v >> 8;
+            uint8_t hi = buffee_lanes_straight ? v >> 8 : (uint8_t)v, lo = buffee_lanes_straight ? (uint8_t)v : v >> 8;
             if (pass == 0) { dst[i] = hi; dst[i + 1] = lo; }
             else if (dst[i] != hi || dst[i + 1] != lo) return -1;
         }
@@ -1344,7 +1352,7 @@ void ctl_board_status(void)
     int ctl_printf(const char *fmt, ...);
     const volatile uint8_t *bi = BUFFEE_BOOTINFO;
     uint32_t hz = *(const volatile uint32_t *)bi == 0x544F4F42u ? *(const volatile uint32_t *)(bi + 32) : 0;
-    ctl_printf("Bus       %u.%03u MHz, %s byte swapper\n", (unsigned)(hz / 1000000u), (unsigned)(hz / 1000u % 1000u), buffee_noswap ? "no" : "with the");
+    ctl_printf("Bus       %u.%03u MHz, %s byte swapper\n", (unsigned)(hz / 1000000u), (unsigned)(hz / 1000u % 1000u), buffee_lanes_straight ? "no" : "with the");
     ctl_printf("Fast RAM  ");
     if (!buffee_nrg) ctl_printf("none");
     for (unsigned i = 0; i < buffee_nrg; i++) ctl_printf("%s%u MB at $%06X", i ? ", " : "", (unsigned)(buffee_rg[i].size >> 20), (unsigned)buffee_rg[i].base);
@@ -1359,17 +1367,6 @@ void ctl_board_status(void)
 #define GPIO2_BASE   BUFFEE_IO(0x481AC000u)
 #define FC1_BIT      (1u << 9)
 #define FC2_BIT      (1u << 10)
-#define CTRL_LCD_DATA3 BUFFEE_IO(0x44E108ACu)
-#define CTRL_LCD_DATA4 BUFFEE_IO(0x44E108B0u)
-void buffee_fc_init(void)
-{
-    *(volatile uint32_t *)CTRL_LCD_DATA3 = 0x2Fu;                      // mode 7 (GPIO), pull disabled, receiver on (DATAIN reads the pad: a contention shows), output
-    *(volatile uint32_t *)CTRL_LCD_DATA4 = 0x2Fu;
-    *(volatile uint32_t *)(GPIO2_BASE + 0x190) = FC1_BIT;                // FC1 low (not an acknowledge)
-    *(volatile uint32_t *)(GPIO2_BASE + 0x194) = FC2_BIT;                // FC2 high: the 68000 starts in supervisor state
-    *(volatile uint32_t *)(GPIO2_BASE + 0x134) &= ~(FC1_BIT | FC2_BIT); // outputs
-    __asm__ volatile ("dsb sy" : : : "memory");
-}
 unsigned buffee_fc_get(void) { return 1u | ((*(volatile uint32_t *)(GPIO2_BASE + 0x13C) & FC1_BIT) ? 2u : 0u) | ((*(volatile uint32_t *)(GPIO2_BASE + 0x13C) & FC2_BIT) ? 4u : 0u); }
 void buffee_fc_supervisor(int on)
 {
@@ -1397,7 +1394,6 @@ extern void bbb_return(uint32_t code);                  // boot.S
 void bbb_init(void)
 {
     mmu_init();
-    buffee_fc_init();
     {   // the bootloader may have SCTLR.A (alignment check) set; 68K code does word-aligned longword accesses that the A8 handles in hardware once A is clear
         uint32_t v; __asm__ volatile ("mrc p15, 0, %0, c1, c0, 0" : "=r"(v));
         v &= ~2u; __asm__ volatile ("mcr p15, 0, %0, c1, c0, 0\n isb" : : "r"(v));
@@ -1656,7 +1652,7 @@ static void buffee_report(void)
     printf("SLOTS: 2-word; %u instructions placed, %u longer than their span (interpreted, the last %04X)\n", (unsigned)pjit_place.fit, (unsigned)pjit_place.interp, (unsigned)pjit_place.op);
     printf("LINKS: %u direct links written, %u lines evicted by another address, %u lines invalidated with them (they held links), %u lines hold links now\n",
            (unsigned)pjit_arena.links.made, (unsigned)pjit_arena.links.evictions, (unsigned)pjit_arena.links.invalidated, (unsigned)pjit_arena.links.count);
-    if (buffee_noswap) {
+    if (buffee_lanes_straight) {
         unsigned j, k, best;
 
         printf("BUS: no byte swapper; %u accesses to the Amiga's address space emulated, %u of them in C (%u alignment faults):", (unsigned)buffee_bus_traps, (unsigned)buffee_bus_traps_c, (unsigned)buffee_bus_align);
