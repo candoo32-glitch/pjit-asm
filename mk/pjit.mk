@@ -5,8 +5,8 @@
 # ---- sources ---------------------------------------------------------------------------------------------------------------------
 # The static tables (DT, OT, DRSR, ...) are $(GEN)/tables.s, written by tools/gen (mk/gen.mk) and assembled per platform.
 # The interpreter, the slot cache and the blocks in one image: the slot cache first, hot code promoted to blocks (docs/design/TIERING.md).
-PJIT_C_SRCS = pjit/cache.c pjit/blkstate.c
-PJIT_S_SRCS = pjit/helpers.s pjit/handle_bcd.s pjit/handle_divw.s pjit/handle_movem.s pjit/handle_movem_r4.s pjit/handle_roxd.s pjit/runtime.s pjit/runtime_dr.s pjit/bcache.s pjit/lzt.s \
+PJIT_C_SRCS =
+PJIT_S_SRCS = pjit/cache.s pjit/blkstate.s pjit/helpers.s pjit/handle_bcd.s pjit/handle_divw.s pjit/handle_movem.s pjit/handle_movem_r4.s pjit/handle_roxd.s pjit/runtime.s pjit/runtime_dr.s pjit/bcache.s pjit/lzt.s \
               pjit/blk.s pjit/blksched.s pjit/tier.s
 
 PLATFORM_SRCS     = platform/pjit_libc.c platform/mmu_stub.c platform/arm_cache.c

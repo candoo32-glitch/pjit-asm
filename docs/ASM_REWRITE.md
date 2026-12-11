@@ -11,24 +11,26 @@ This public project tracks the conversion of PJIT's runtime implementation to GN
 
 The assembly uses the generated `asm_offsets.inc` constants for the arena layout, so it shares the structure offsets used by the existing runtime. The functions retain their C ABI names and signatures in `pjit/pjit.h`.
 
+The remaining PJIT runtime C modules have also been converted to checked-in GNU ARM assembly: [`pjit/cache.s`](../pjit/cache.s) and [`pjit/blkstate.s`](../pjit/blkstate.s). They retain cache setup/flush, translation mapping, interrupt-latch, block-ring initialization, and optional block-link debug-check behavior. These two files were emitted by GCC for ARMv7-A/Cortex-A8 at `-O1`; the smaller helper module was written directly in assembly. The PJIT build source list now contains no runtime C files.
+
 ## Remaining runtime C
 
 | File | Current role | Conversion direction |
 | --- | --- | --- |
-| `pjit/cache.c` | Cache, translation-map, and interrupt-latch setup; flush and platform hook glue | Convert runtime state manipulation to ARM assembly; retain only platform-neutral declarations if needed. |
-| `pjit/blkstate.c` | Global block-runtime state, ring storage, initialization, and flush wrappers | Move data definitions to assembly sections and implement initialization/wrappers in assembly. |
+There are no remaining runtime C modules in `pjit/`'s build list.
 
-`pjit/asm_offsets.c` is build-time layout extraction, not part of the runtime image. `pjit/ext_table.c` is a 65,536-byte metadata table parsed by the Python generator, not linked runtime C. They are tracked separately from the runtime conversion so table generation and ABI offsets remain reproducible.
+`pjit/asm_offsets.c` remains a build-time layout extractor, not runtime code. `pjit/ext_table.c` is a 65,536-byte metadata table parsed by the Python generator, not runtime logic or a compiled PJIT C module. The table generators remain Python build tools. These data/build inputs are kept separate from the assembly conversion so table generation and ABI offsets remain reproducible.
 
 ## Build check
 
-The initial assembly conversion built and linked the full default QEMU image set with:
+The initial all-assembly runtime built and linked the full default QEMU image set with:
 
 ```sh
-TMPDIR=/home/candoo/.tmp-pjit-asm make all QEMU=/bin/true PY=.venv/bin/python
+make all
+make bundle-boot
 ```
 
-`QEMU=/bin/true` bypasses the Makefile's QEMU-presence prerequisite because `make all` compiles and links images but does not execute them. This confirms that GNU `as` accepts the new helper and that all configured images link against it. It does not validate helper behavior under emulation; `qemu-system-arm` was unavailable in the build environment.
+Both targets completed in the development environment. `make all` compiled and linked the default QEMU image set, and `make bundle-boot` built the Cortex-A8 Buffee payload bundle (361,216-byte `.lzt`). QEMU was unavailable, so the emulator images were not executed. The assembly and link checks do not substitute for runtime behavior checks.
 
 ## Conversion rules
 

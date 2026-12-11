@@ -2,6 +2,8 @@
 
 PJIT is part of [the Buffee Project](https://www.buffee.ca).
 
+This public repository tracks an **ARM assembly rewrite of PJIT's runtime**. The interpreter, slot cache, block runtime, and runtime setup now build from GNU ARM assembly; see [the conversion status and build notes](docs/ASM_REWRITE.md). The Python table generators and non-runtime opcode metadata remain build inputs.
+
 **PJIT** runs Motorola 68000 programs on an ARM processor. It does not emulate the processor instruction by instruction: it keeps a ready-made piece of ARM code for every
 possible 68000 instruction, and strings the pieces together as a program runs. Code that runs rarely is interpreted, code that runs often is copied into a straight line, and the
 hottest code is optimised as a whole.
