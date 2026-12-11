@@ -95,7 +95,7 @@ int PreloadROM(void) {
 
 int PJITPrepareBus(int test_bus) {
     if (!boot.bus) { printf("PJIT: the Amiga bus is not ready\n"); return -1; }
-    ASNCalibrate();
+    if (ASNCalibrate()) return -1;
     if (test_bus && AmigaBusTest()) return -1;
     return 0;
 }

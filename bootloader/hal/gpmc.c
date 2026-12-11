@@ -418,6 +418,8 @@ void InitGPMC(float bus_clock) {
    Score = flop 'no' count + data errors; the lower wins (A on a tie); if even the best is not clean the gate is switched off and the delay made long (slow, but right).
    (With the PRU loop that echoed ~70 ns late the flop alone was enough; a tight echo that is not inverted moves ASn half a clock early and the flop says 'right' in both phases: see pru/main_gp4.c.) */
 #define CAL_WORDS 512
+/* ASNPhaseScore uses this chip-RAM range as scratch. Keep the host's original contents outside the guest memory being calibrated. */
+static uint16_t cal_saved_ram[CAL_WORDS];
 #ifndef CAL_FLOP
 #define CAL_FLOP 32                                       /* class-flop samples per phase: each is an I2C read (0.42 ms); the wrong phase says "no" on ~98% of them, 256 cost 107 ms per phase */
 #endif
@@ -442,16 +444,27 @@ static void ASNPhaseScore(uint8_t table, int* flop, int* data) {
 #ifndef ASN_CAL_TRIES
 #define ASN_CAL_TRIES 50                                  /* retries (20 ms apart, no RESET pulse) before the slow fallback */
 #endif
-void ASNCalibrate(void) {
+int ASNCalibrate(void) {
     static const uint8_t phase[2] = { ASN_PHASE_A, ASN_PHASE_B };
-    int flop[2], data[2], score[2], chosen = 0, clean = 0, tries = 0;
+    volatile uint16_t* ram = (volatile uint16_t*)0x20000;
+    int flop[2], data[2], score[2], chosen = 0, clean = 0, tries = 0, overlay_off = 0;
+    int k, restore_try, restore_bad = 0;
     /* For ~200 ms after the Amiga's reset is released the CIAs ignore writes (power-on: PRA reads FF, DDRA 00 whatever is written): the overlay would stay on, $20000 would read the ROM and every
-       word of the data check would fail in BOTH phases. Wait until the overlay-off write sticks (read back), then score once. */
+       word of the data check would fail in BOTH phases. Wait until the overlay-off write sticks (read back) before saving or touching chip RAM. */
     for (double t0 = ReadDMTimerSeconds(); ; WaitMSDMTimer(5)) {
         DisableRomOverlay();
-        if ((AmigaRead8(CIAA_DDRA) & 3) == 3 && (AmigaRead8(CIAA_PRA) & 3) == 0) break;
-        if (ReadDMTimerSeconds() - t0 > 1.0) break;              /* never: score anyway, the retries and the slow fallback follow */
+        if ((AmigaRead8(CIAA_DDRA) & 3) == 3 && (AmigaRead8(CIAA_PRA) & 3) == 0) { overlay_off = 1; break; }
+        if (ReadDMTimerSeconds() - t0 > 1.0) break;
     }
+    if (!overlay_off) {
+        GPSetPhase(ASN_PHASE_OFF);
+        WaitUSDMTimer(50);
+        EnableRomOverlay();
+        printf("ASn: calibration skipped; CIA did not confirm ROM overlay off\n");
+        return -1;
+    }
+    /* A reset does not clear Amiga RAM. The timing probe below writes every word in this 1 KiB region, so snapshot it before either phase is tested. */
+    for (k = 0; k < CAL_WORDS; k++) cal_saved_ram[k] = ram[k];
     do {
         if (tries) {
 #ifdef ASN_CAL_PULSE
@@ -485,11 +498,27 @@ void ASNCalibrate(void) {
 #ifdef ASN_CAL_DIAG
     printf("ASn calibration: chosen %c after %d tries; read time of %d reads A %d us, B %d us; data errors A %d, B %d of %d\n", 'A' + chosen, tries, 4 * CAL_WORDS, flop[0], flop[1], data[0], data[1], 2 * CAL_WORDS);
 #endif
+    /* Use the deliberately slow, ungated timing for restoration. Verify every word; retry the restore before giving up. */
+    GPSetPhase(ASN_PHASE_OFF);
+    WaitUSDMTimer(50);
+    for (restore_try = 0; restore_try < 3; restore_try++) {
+        restore_bad = 0;
+        for (k = 0; k < CAL_WORDS; k++) ram[k] = cal_saved_ram[k];
+        for (k = 0; k < CAL_WORDS; k++) restore_bad += ram[k] != cal_saved_ram[k];
+        if (!restore_bad) break;
+        WaitUSDMTimer(20);
+    }
+    if (restore_bad) {
+        EnableRomOverlay();
+        printf("ASn: chip RAM restore failed at %d of %d words; PJIT stopped\n", restore_bad, CAL_WORDS);
+        return -1;
+    }
     if (clean) GPSetPhase(phase[chosen]);
     WaitUSDMTimer(50);
     EnableRomOverlay();                                          /* the machine boots with the overlay on */
     if (clean) info("ASn: GreenPAK drives ASn, clock phase %c%s\n", 'A' + chosen, tries > 1 ? " (after retries)" : "");
     else { GPSetPhase(ASN_PHASE_OFF); printf("ASn: no clean clock phase (data errors A %d, B %d) after %d tries, parity gate off\n", data[0], data[1], tries); }
+    return 0;
 }
 
 /* CIA-A port A: bit 0 = OVL (the ROM overlay at $000000), bit 1 = the power LED (low = bright); both are outputs. */
