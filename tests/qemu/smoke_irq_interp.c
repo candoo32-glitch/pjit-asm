@@ -8,6 +8,10 @@
 #include "pjit.h"
 #include "mem_be.h"
 
+#ifndef PJIT_LOOP_IRQ_TICKS
+#define PJIT_LOOP_IRQ_TICKS 125000
+#endif
+
 extern void emit_opcode_table(void);
 extern void qemu_virt_timer_arm(uint32_t ticks);
 
@@ -80,7 +84,7 @@ int main(void)
 
     // ---- ADDQ.L #1,D6 ; BRA.S back ----
     np = 0; w(0x5286); w(0x60FC);
-    run("ADDQ.L #1,D6 ; BRA.S", 0x2000, 125000, &pc);
+    run("ADDQ.L #1,D6 ; BRA.S", 0x2000, PJIT_LOOP_IRQ_TICKS, &pc);
     check("  handler ran", pjit_get_dn(0), 0x66);
     check("  stacked PC is an instruction boundary", (pc == base || pc == base + 2), 1);
     check("  the loop made progress", pjit_get_dn(6) > 100, 1);
