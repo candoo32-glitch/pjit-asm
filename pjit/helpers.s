@@ -16,6 +16,7 @@
     .global pjit_ext_word_count
     .type   pjit_ext_word_count, %function
 pjit_ext_word_count:
+    uxth    r0, r0                  /* uint16_t opcode: ignore unspecified high argument bits */
     ldr     r1, =pjit_arena
     ldr     r12, =CPU_SIZE + ARENA_EXT
     add     r1, r1, r12
