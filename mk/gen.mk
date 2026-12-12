@@ -33,7 +33,7 @@ $(GEN)/tables.s: $(GEN_SRC) $(GEN)/asm_offsets.inc $(GEN)/tables.cfg | $(GEN)
 $(GEN)/tables_words.s: $(GEN_SRC) $(GEN)/asm_offsets.inc $(GEN)/tables.cfg | $(GEN)
 	$(GENENV) $(PY) tools/gen/maketables.py --words > $@
 
-# the block translator's tables: block code keeps D0 in r4, the slots and the interpreter keep it in cpu_t (pjit/blktrans.c)
+# the block translator's tables: block code keeps D0 in r4, the slots and the interpreter keep it in cpu_t (pjit/blktrans.s)
 $(GEN)/btables.s: $(GEN_SRC) $(GEN)/asm_offsets.inc $(GEN)/tables.cfg | $(GEN)
 	$(GENENV) PJIT_D0_R4=1 $(PY) tools/gen/btables.py > $@
 

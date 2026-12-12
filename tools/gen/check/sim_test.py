@@ -416,6 +416,7 @@ def run_sharded(jobs):
     ]
     outs = [p.communicate()[0] for p in procs]
     ops = match = total = 0
+    per = sys.argv[1] if len(sys.argv) > 1 else "4"
     lines = collections.OrderedDict()
     for o in outs:
         for l in o.splitlines():

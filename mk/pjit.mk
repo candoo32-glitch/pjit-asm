@@ -5,8 +5,9 @@
 # ---- sources ---------------------------------------------------------------------------------------------------------------------
 # The static tables (DT, OT, DRSR, ...) are $(GEN)/tables.s, written by tools/gen (mk/gen.mk) and assembled per platform.
 # The interpreter, the slot cache and the blocks in one image: the slot cache first, hot code promoted to blocks (docs/design/TIERING.md).
-PJIT_C_SRCS = pjit/cache.c pjit/pjit.c pjit/blkstate.c pjit/natfeat.c pjit/bcache.c pjit/blksched.c pjit/blktrans.c pjit/slotfill.c
-PJIT_S_SRCS = pjit/handle_bcd.s pjit/handle_divw.s pjit/handle_movem.s pjit/handle_movem_r4.s pjit/handle_roxd.s pjit/runtime.s pjit/runtime_dr.s pjit/lzt.s \
+PJIT_C_SRCS =
+PJIT_S_SRCS = pjit/cache.s pjit/pjit.s pjit/blkstate.s pjit/natfeat.s pjit/bcache.s pjit/blksched.s pjit/blktrans.s pjit/slotfill.s \
+              pjit/handle_bcd.s pjit/handle_divw.s pjit/handle_movem.s pjit/handle_movem_r4.s pjit/handle_roxd.s pjit/runtime.s pjit/runtime_dr.s pjit/lzt.s \
               pjit/blk.s pjit/tier.s
 
 PLATFORM_SRCS     = platform/pjit_libc.c platform/mmu_stub.c platform/arm_cache.c
@@ -14,14 +15,9 @@ PLATFORM_ASM_SRCS = platform/cp15.S platform/mem_be.S platform/timer.S platform/
 
 # ---- flags -----------------------------------------------------------------------------------------------------------------------
 # -ffreestanding / -nostdlib: there is no libc (platform/pjit_libc.*) and the translator assumes no host OS.
-# The translator's C (pjit/) is optimised harder than the platform and test code around it: it runs on every translation.
-PJIT_COPT = -O2 $(BLK_C_OPTS)
-# and per file, PJIT_COPT_<name>: the slot fill's switches stay compare chains (a table jump is predicted by its last target alone on the A8)
-PJIT_COPT_slotfill = -fno-jump-tables
+# PJIT runtime is assembly; platform and test support may use C.
 INCLUDES = -Ipjit -Iplatform -Itests/include -Itests/data -Itests/qemu -Itests/bbb -Itests/buffee
-# the block runtime's switches: the translator's (C) and the router's (pjit/blk.s, as symbols)
-BLK_C_OPTS   = -DPJIT_BLK_SCHED_MAX=$(BLK_SCHED_MAX) -DPJIT_BLK_SCHED_MIN=$(BLK_SCHED_MIN) -DPJIT_BLK_SCHED_LOG=$(BLK_SCHED_LOG) -DPJIT_BLK_PROF=$(BLK_PROF) \
-               -DPJIT_BC_ALIGN=$(BLK_ALIGN) -DPJIT_TIER_T=$(TIER_T)
+# the block runtime's switches (pjit/blk.s, as symbols)
 BLK_ASM_OPTS = -Wa,--defsym,PJIT_BLK_PROF=$(BLK_PROF)
 CORE_ASM = -Wa,--defsym,PJIT_TIER_T=$(TIER_T) $(TIER_EXTRA) $(BLK_ASM_OPTS)
 # Buffee payloads (FC=1): the function-code GPIO, the IPL GPIO the interrupt path re-reads, the exception log, and RESET ending the run (the platform pulses the line)

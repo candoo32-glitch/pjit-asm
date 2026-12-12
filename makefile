@@ -85,7 +85,12 @@ BUNDLES := $(BUILD)/buffee
 
 .DEFAULT_GOAL := all
 .SECONDARY:
-.PHONY: all test check help clean distclean venv toolchain-check FORCE
+.PHONY: all test check help clean distclean venv toolchain-check firmware-artifact FORCE
+
+firmware-artifact: firmware
+	@mkdir -p build/artifacts
+	cd build/firmware && zip -q -j ../artifacts/pjit-buffee-firmware.zip bootloader.bin buffee_boot.lzt buffee_jtag.py
+	@ls -lh build/artifacts/pjit-buffee-firmware.zip
 
 # a recipe that fails (the table generator without its Python packages, say) must not leave an empty or partial target that the next make takes for finished work
 .DELETE_ON_ERROR:

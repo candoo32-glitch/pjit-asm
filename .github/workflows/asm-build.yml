@@ -1,0 +1,33 @@
+name: PJIT ASM build
+
+on:
+  push:
+    branches: ["1.2"]
+  pull_request:
+    branches: ["1.2"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test-and-package:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install toolchains
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-arm-none-eabi binutils-arm-none-eabi qemu-system-arm python3-venv zip
+      - name: Set up Python tools
+        run: make venv
+      - name: Test assembly runtime
+        run: make test check-asm golden
+      - name: Create firmware artifact
+        run: make firmware-artifact
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pjit-buffee-firmware-${{ github.sha }}
+          path: build/artifacts/pjit-buffee-firmware.zip
+          if-no-files-found: error
+          retention-days: 30

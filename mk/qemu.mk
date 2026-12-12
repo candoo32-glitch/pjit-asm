@@ -19,16 +19,16 @@ vpath %.c tests/qemu tests/bbb tests/buffee
 QO = $(QEMUDIR)/o
 
 $(QEMU_STAMP): FORCE | $(BUILD)
-	$(call stamp,$@,$(CFLAGS) $(PJIT_COPT) $(PJIT_COPT_slotfill) | $(ASFLAGS))
+	$(call stamp,$@,$(CFLAGS) | $(ASFLAGS))
 
 # ---- objects ---------------------------------------------------------------------------------------------------------------------
-# $(QO)/pjit/cache.o <- pjit/cache.c, $(QO)/tests/smoke_run.o <- tests/qemu/smoke_run.c (vpath), ...   -MMD / -MD: header dependencies
+# $(QO)/pjit/cache.o <- pjit/cache.s, $(QO)/tests/smoke_run.o <- tests/qemu/smoke_run.c (vpath), ...   -MMD / -MD: header dependencies
 $(QO)/tests/%.o: %.c $(QEMU_STAMP)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -MMD -MP -c $< -o $@
-$(QO)/pjit/%.o: pjit/%.c $(QEMU_STAMP)
+$(QO)/pjit/%.o: pjit/%.s $(GEN)/asm_offsets.inc $(QEMU_STAMP)
 	@mkdir -p $(dir $@)
-	$(CC) $(CFLAGS) $(PJIT_COPT) $(PJIT_COPT_$*) -MMD -MP -c $< -o $@
+	$(CC) $(ASFLAGS) -Wa,-MD,$(@:.o=.d) -c $< -o $@
 $(QO)/%.o: %.c $(QEMU_STAMP)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -MMD -MP -c $< -o $@

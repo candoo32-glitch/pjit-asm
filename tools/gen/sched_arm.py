@@ -1,4 +1,4 @@
-"""Runs the runtime's scheduler (pjit/blksched.c, compiled for the Cortex-A8) under Unicorn on a list of ARM words:
+"""Runs the runtime's scheduler (pjit/blksched.s) under Unicorn on a list of ARM words:
 schedule(words, d0) -> the rescheduled words, or None if it left them alone. Compiles it on first use."""
 
 import os, sys, subprocess, struct
@@ -27,7 +27,7 @@ def build(out=None):
             "-Ipjit",
             "-Iplatform",
             "-c",
-            "pjit/blksched.c",
+            "pjit/blksched.s",
             "-o",
             build_path("host", "blksched.o"),
         ]

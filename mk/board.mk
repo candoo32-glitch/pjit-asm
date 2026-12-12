@@ -18,15 +18,15 @@ BBB_LD      ?= platform/beaglebone/bbb.ld
 BO = $(BBB)/o
 
 $(BBB_STAMP): FORCE | $(BUILD)
-	$(call stamp,$@,$(BBB_CFLAGS) $(PJIT_COPT) $(PJIT_COPT_slotfill) | $(BBB_ASFLAGS))
+	$(call stamp,$@,$(BBB_CFLAGS) | $(BBB_ASFLAGS))
 
 # ---- objects ---------------------------------------------------------------------------------------------------------------------
 $(BO)/tests/%.o: %.c $(BBB_STAMP)
 	@mkdir -p $(dir $@)
 	$(CC) $(BBB_CFLAGS) -MMD -MP -c $< -o $@
-$(BO)/pjit/%.o: pjit/%.c $(BBB_STAMP)
+$(BO)/pjit/%.o: pjit/%.s $(GEN)/asm_offsets.inc $(BBB_STAMP)
 	@mkdir -p $(dir $@)
-	$(CC) $(BBB_CFLAGS) $(PJIT_COPT) $(PJIT_COPT_$*) -MMD -MP -c $< -o $@
+	$(CC) $(BBB_ASFLAGS) -Wa,-MD,$(@:.o=.d) -c $< -o $@
 $(BO)/%.o: %.c $(BBB_STAMP)
 	@mkdir -p $(dir $@)
 	$(CC) $(BBB_CFLAGS) -MMD -MP -c $< -o $@

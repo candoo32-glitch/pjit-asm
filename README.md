@@ -52,7 +52,9 @@ make firmware                           # the Buffee bootloader and the standard
 make help                               # every target
 ```
 
-Everything is written to `build/<variant>/`; nothing is generated inside the source tree except the files that are checked in on purpose (`pjit/ext_table.c`, the GreenPAK image,
+The `1.2` branch links PJIT runtime assembly only. See [the ASM rewrite notes](docs/ASM_REWRITE.md) for conversion details, the measured optimization, and the downloadable firmware artifact workflow.
+
+Everything is written to `build/<variant>/`; nothing is generated inside the source tree except the files that are checked in on purpose (the PJIT assembly, the GreenPAK image,
 the test data under `tests/data/`).
 
 ## Layout
